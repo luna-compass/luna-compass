@@ -17,106 +17,126 @@ from utils.pdf_report import create_shichusuimei_pdf
 from utils.messages_loader import get_message
 
 
-def show_direct():
+def show_direct(info=None):
     st.markdown("### 🏮 四柱推命")
     st.caption("節入りは太陽黄経による精密計算。境界±1時間は警告を表示します。")
 
-    with st.expander("👤 基本情報を入力する", expanded=True):
-        mode = st.radio(
-            "占う対象",
-            ("自分を占う", "別の人を占う"),
-            key="mode_shichu",
-            horizontal=True,
-        )
-
-        if mode == "自分を占う":
-            default_name = "Luna"
-            default_date = datetime.date(1968, 5, 27)
-            default_hour = 0
-            default_min = 0
-        else:
-            default_name = ""
-            default_date = datetime.date(1990, 1, 1)
-            default_hour = 12
-            default_min = 0
-
-        col1, col2 = st.columns(2)
-        with col1:
-            name = st.text_input("お名前", value=default_name,
-                                 key="name_shichu", help="ニックネームでもOKです")
-        with col2:
-            birthday = st.date_input(
-                "生年月日",
-                value=default_date,
-                min_value=datetime.date(1900, 1, 1),
-                max_value=datetime.date.today(),
-                key="birthday_shichu",
+    if info is not None:
+        if info["tz_offset"] != 9:
+            st.warning("四柱推命は日本標準時（JST）で入力してください。")
+            return
+        name = info["name"]
+        birthday = info["birthday"]
+        birth_hour = info["birth_hour"]
+        birth_minute = info["birth_minute"]
+        time_unknown = info["time_unknown"]
+        gender = st.radio("性別（大運の計算用）", ("女", "男"), index=None,
+                          key="pro_shichu_gender", horizontal=True)
+        yako = st.checkbox("夜子時：23時台生まれを翌日の日柱として扱う",
+                           value=True, key="pro_shichu_yako")
+        local_time_adjust = st.checkbox("地方時差補正：出生地の経度で出生時刻を補正する",
+                                        value=True, disabled=time_unknown, key="pro_shichu_adjust")
+        adjust_min = round((info["lon"] - 135.0) * 4) if local_time_adjust and not time_unknown else 0
+        if gender is None:
+            st.info("大運の計算に使用する性別を選択してください。")
+            return
+    else:
+        with st.expander("👤 基本情報を入力する", expanded=True):
+            mode = st.radio(
+                "占う対象",
+                ("自分を占う", "別の人を占う"),
+                key="mode_shichu",
+                horizontal=True,
             )
 
-        time_unknown = st.checkbox(
-            "出生時刻が不明（時柱を省いた三柱で表示）",
-            value=False,
-            key="time_unknown_shichu",
-        )
+            if mode == "自分を占う":
+                default_name = "Luna"
+                default_date = datetime.date(1968, 5, 27)
+                default_hour = 0
+                default_min = 0
+            else:
+                default_name = ""
+                default_date = datetime.date(1990, 1, 1)
+                default_hour = 12
+                default_min = 0
 
-        gender = st.radio(
-            "性別（大運の順行・逆行の判定に使用します）",
-            ("女", "男"),
-            key="gender_shichu",
-            horizontal=True,
-        )
+            col1, col2 = st.columns(2)
+            with col1:
+                name = st.text_input("お名前", value=default_name,
+                                     key="name_shichu", help="ニックネームでもOKです")
+            with col2:
+                birthday = st.date_input(
+                    "生年月日",
+                    value=default_date,
+                    min_value=datetime.date(1900, 1, 1),
+                    max_value=datetime.date.today(),
+                    key="birthday_shichu",
+                )
 
-        yako = st.checkbox(
-            "夜子時：23時台生まれを翌日の日柱として扱う",
-            value=True,
-            key="yako_shichu",
-            help="流派によって23時〜24時生まれの日柱の取り方が異なります。"
-                 "オフ（標準）では当日の日柱、オンでは翌日の日柱として計算します。"
-                 "23時台以外の出生時刻には影響しません。",
-        )
-
-        # 地方時差補正（一般的な四柱推命鑑定で広く使われる補正）
-        local_time_adjust = st.checkbox(
-            "地方時差補正：出生地の経度で出生時刻を補正する",
-            value=True,
-            key="local_adjust_shichu",
-            disabled=time_unknown,
-            help="日本標準時は東経135度（兵庫県明石市）基準のため、出生地との経度差を"
-                 "1度＝4分で補正します（例：東京 約+19分、那覇 約-29分）。"
-                 "一般的な四柱推命の鑑定で広く使われる補正です。"
-                 "海外生まれの方はオフにしてください。",
-        )
-        adjust_lon = 135.0
-        adjust_min = 0
-        if local_time_adjust and not time_unknown:
-            import pandas as _pd
-
-            @st.cache_data
-            def _load_cities_shichu():
-                return _pd.read_csv("cities.csv")
-
-            _cities = _load_cities_shichu()
-            _default_idx = int(_cities[_cities["city"] == "東京"].index[0]) if "東京" in _cities["city"].values else 0
-            birth_city = st.selectbox(
-                "出生地", _cities["city"], index=_default_idx, key="city_shichu",
-            )
-            adjust_lon = float(_cities[_cities["city"] == birth_city].iloc[0]["lon"])
-            adjust_min = round((adjust_lon - 135.0) * 4)
-            st.caption(f"{birth_city}の地方時差: {adjust_min:+d}分（標準時に加算して補正します）")
-
-        col_t1, col_t2 = st.columns(2)
-        with col_t1:
-            birth_hour = st.number_input(
-                "出生時（時）", min_value=0, max_value=23, value=default_hour,
-                key="hour_shichu", disabled=time_unknown,
-            )
-        with col_t2:
-            birth_minute = st.number_input(
-                "出生時（分）", min_value=0, max_value=59, value=default_min,
-                key="minute_shichu", disabled=time_unknown,
+            time_unknown = st.checkbox(
+                "出生時刻が不明（時柱を省いた三柱で表示）",
+                value=False,
+                key="time_unknown_shichu",
             )
 
-    if st.button("命式を計算する", key="calc_shichu", type="primary"):
+            gender = st.radio(
+                "性別（大運の順行・逆行の判定に使用します）",
+                ("女", "男"),
+                key="gender_shichu",
+                horizontal=True,
+            )
+
+            yako = st.checkbox(
+                "夜子時：23時台生まれを翌日の日柱として扱う",
+                value=True,
+                key="yako_shichu",
+                help="流派によって23時〜24時生まれの日柱の取り方が異なります。"
+                     "オフ（標準）では当日の日柱、オンでは翌日の日柱として計算します。"
+                     "23時台以外の出生時刻には影響しません。",
+            )
+
+            # 地方時差補正（一般的な四柱推命鑑定で広く使われる補正）
+            local_time_adjust = st.checkbox(
+                "地方時差補正：出生地の経度で出生時刻を補正する",
+                value=True,
+                key="local_adjust_shichu",
+                disabled=time_unknown,
+                help="日本標準時は東経135度（兵庫県明石市）基準のため、出生地との経度差を"
+                     "1度＝4分で補正します（例：東京 約+19分、那覇 約-29分）。"
+                     "一般的な四柱推命の鑑定で広く使われる補正です。"
+                     "海外生まれの方はオフにしてください。",
+            )
+            adjust_lon = 135.0
+            adjust_min = 0
+            if local_time_adjust and not time_unknown:
+                import pandas as _pd
+
+                @st.cache_data
+                def _load_cities_shichu():
+                    return _pd.read_csv("cities.csv")
+
+                _cities = _load_cities_shichu()
+                _default_idx = int(_cities[_cities["city"] == "東京"].index[0]) if "東京" in _cities["city"].values else 0
+                birth_city = st.selectbox(
+                    "出生地", _cities["city"], index=_default_idx, key="city_shichu",
+                )
+                adjust_lon = float(_cities[_cities["city"] == birth_city].iloc[0]["lon"])
+                adjust_min = round((adjust_lon - 135.0) * 4)
+                st.caption(f"{birth_city}の地方時差: {adjust_min:+d}分（標準時に加算して補正します）")
+
+            col_t1, col_t2 = st.columns(2)
+            with col_t1:
+                birth_hour = st.number_input(
+                    "出生時（時）", min_value=0, max_value=23, value=default_hour,
+                    key="hour_shichu", disabled=time_unknown,
+                )
+            with col_t2:
+                birth_minute = st.number_input(
+                    "出生時（分）", min_value=0, max_value=59, value=default_min,
+                    key="minute_shichu", disabled=time_unknown,
+                )
+
+    if info is not None or st.button("命式を計算する", key="calc_shichu", type="primary"):
         hour = 12 if time_unknown else int(birth_hour)
         minute = 0 if time_unknown else int(birth_minute)
         birth = datetime.datetime(birthday.year, birthday.month, birthday.day, hour, minute)

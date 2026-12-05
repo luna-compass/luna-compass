@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pandas as pd
 import streamlit as st
-from tabs import natal_pro, transit, compatibility, numerology, cards, guide
+from tabs import natal_pro, transit, compatibility, numerology, cards, guide, shichusuimei, kotoshi_unsei
 
 st.set_page_config(page_title='Luna 対面鑑定', page_icon='🌙', layout='wide')
 st.markdown('''<style>
@@ -29,10 +29,12 @@ with st.expander('お客様の基本情報', expanded='pro_info' not in st.sessi
         if st.form_submit_button('鑑定開始',type='primary',use_container_width=True):
             row=cities[cities['city']==city].iloc[0]
             st.session_state['pro_info']=dict(name=name,birthday=birthday,birth_hour=12 if unknown else hour,birth_minute=0 if unknown else minute,tz_offset=9 if tz.startswith('日本') else 0,lat=float(row['lat']),lon=float(row['lon']),mode='別の人を占う',time_unknown=unknown,house_system=hsys)
+            st.session_state.pop('pro_shichu_gender', None)
+            st.session_state.pop('pro_kotoshi_gender', None)
 info=st.session_state.get('pro_info')
 if info:
     st.caption(f"鑑定対象：{info['name'] or 'お客様'} ／ {info['birthday']} ／ "+('出生時刻不明' if info['time_unknown'] else f"{info['birth_hour']:02d}:{info['birth_minute']:02d}"))
-choice=st.radio('占術',['出生図','トランジット','相性','数秘術','カード','詳細説明'],horizontal=True,key='pro_choice')
+choice=st.radio('占術',['出生図','トランジット','相性','四柱推命','今年の運勢','数秘術','カード','詳細説明'],horizontal=True,key='pro_choice')
 area=st.container()
 if choice=='出生図':
     if info: natal_pro.show(area,info)
@@ -45,5 +47,9 @@ elif choice=='カード':
 elif choice=='詳細説明': guide.show(area)
 elif info:
     if choice=='トランジット': transit.show(area,info)
+    elif choice=='四柱推命':
+        with area: shichusuimei.show_direct(info)
+    elif choice=='今年の運勢':
+        with area: kotoshi_unsei.show_direct(info)
     else: numerology.show(area,info)
 else: st.info('基本情報を入力して鑑定開始を押してください。')
